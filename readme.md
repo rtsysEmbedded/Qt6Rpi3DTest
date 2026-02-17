@@ -28,7 +28,7 @@ sudo apt install \
     qt6-3d-dev \
     libxkbcommon-dev
 
-
+sudo apt install qt6-3d-dev libassimp-dev
 
 # Force X11 if needed
 export QT_QPA_PLATFORM=xcb

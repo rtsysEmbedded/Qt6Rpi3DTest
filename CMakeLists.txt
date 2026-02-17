@@ -39,6 +39,8 @@ qt_add_executable(Qt6Rpi3DTest
     main.cpp
     mavlinkreceiver.h
     mavlinkreceiver.cpp
+    objmesh.h
+    objmesh.cpp
 )
 
 qt_add_qml_module(Qt6Rpi3DTest
@@ -46,9 +48,14 @@ qt_add_qml_module(Qt6Rpi3DTest
     VERSION 1.0
     NO_IMPORT_SCAN
     QML_FILES main.qml
+    RESOURCES
+        DroneFull.stl
+        DroneFull.obj
     SOURCES
         mavlinkreceiver.h
         mavlinkreceiver.cpp
+        objmesh.h
+        objmesh.cpp
 )
 
 target_link_libraries(Qt6Rpi3DTest PRIVATE
@@ -62,3 +69,4 @@ target_link_libraries(Qt6Rpi3DTest PRIVATE
     Qt6::3DExtras
     MAVSDK::mavsdk
 )
+

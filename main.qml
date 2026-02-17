@@ -1,28 +1,27 @@
 import QtQuick
 import QtQuick.Window
 import QtQuick.Scene3D
-import QtQuick.Controls
 import Qt3D.Core
 import Qt3D.Render
+import Qt3D.Input
 import Qt3D.Extras
-import Qt3DTest  // our app URI
+import Qt3DTest
 
 Window {
     id: root
     visible: true
     width: 1024
     height: 768
-    title: "Quadcopter Attitude Viewer - RPi5"
+    title: "Drone Attitude Viewer - RPi5"
 
-    // ── MAVLink receiver (C++ QML_ELEMENT) ──────────────────────────────────
+    // ── MAVLink receiver ─────────────────────────────────────────────────────
     MavlinkReceiver {
         id: mavlink
-        Component.onCompleted: mavlink.startListening("udp://:14550")
+        Component.onCompleted: mavlink.startListening("udpout://0.0.0.0:14550")
     }
 
-    // ── HUD overlay ─────────────────────────────────────────────────────────
+    // ── HUD overlay ──────────────────────────────────────────────────────────
     Rectangle {
-        id: hud
         z: 10
         width: 260
         height: 130
@@ -80,50 +79,58 @@ Window {
         Entity {
             id: sceneRoot
 
-            // Camera
+            // ── Camera ───────────────────────────────────────────────────────
             Camera {
                 id: camera
                 projectionType: CameraLens.PerspectiveProjection
                 fieldOfView: 50
                 aspectRatio: scene3d.width / scene3d.height
-                nearPlane: 0.1
-                farPlane: 200.0
-                position: Qt.vector3d(0, 4, 12)
+                nearPlane: 1.0
+                farPlane: 5000.0
+                // STL largest dim = 246 units → camera at ~615 Z
+                position: Qt.vector3d(0, 100, 615)
                 viewCenter: Qt.vector3d(0, 0, 0)
                 upVector: Qt.vector3d(0, 1, 0)
             }
 
-            // Render settings
+            // ── Render settings ───────────────────────────────────────────────
             RenderSettings {
                 id: renderSettings
                 activeFrameGraph: ForwardRenderer {
-                    id: forwardRenderer
                     camera: camera
                     clearColor: "#1a1a2e"
                 }
             }
 
+            // ── Camera controller (mouse/touch orbit) ────────────────────────
+            OrbitCameraController {
+                id: cameraController
+                camera: camera
+                linearSpeed: 50
+                lookSpeed: 180
+            }
+
             components: [renderSettings]
 
-            // ── Quadcopter root entity ─────────────────────────────────────
+            // ── Drone STL entity ─────────────────────────────────────────────
+            // Two-entity pattern:
+            //   rotateEntity  → applies MAVLink attitude rotation at world origin
+            //   centerEntity  → offsets the STL so its center sits at parent origin
             Entity {
-                id: quadRoot
+                id: rotateEntity
 
-                // Master transform — driven by MAVLink attitude
+                // Outer transform: attitude rotation (around world origin = drone center)
                 Transform {
-                    id: quadTransform
+                    id: rotateTransform
 
-                    // ArduPilot convention:
-                    //   roll  = rotation around X (right)
-                    //   pitch = rotation around Y (forward) — note: ArduPilot pitch nose-down is positive
-                    //   yaw   = rotation around Z (up)
-                    //
-                    // Qt3D applies rotations in order: X then Y then Z
+                    // ArduPilot → Qt3D axis mapping:
+                    //   roll  → X
+                    //   yaw   → Y
+                    //   pitch → Z (sign flipped: ArduPilot nose-down+ vs Qt nose-up+)
                     rotationX: mavlink.roll
                     rotationY: mavlink.yaw
-                    rotationZ: -mavlink.pitch   // flip sign: ArduPilot nose-down positive → Qt nose-up positive
+                    rotationZ: -mavlink.pitch
 
-                    // Smooth the incoming values with Behaviors
                     Behavior on rotationX {
                         NumberAnimation { duration: 80; easing.type: Easing.OutQuad }
                     }
@@ -135,434 +142,99 @@ Window {
                     }
                 }
 
-                components: [quadTransform]
+                components: [rotateTransform]
 
-                // ── Central body ──────────────────────────────────────────
+                // Inner entity: shifts OBJ so its geometric center is at (0,0,0)
+                // STL centers — X:(17+89.66)/2=53.3  Y:(37+283)/2=160  Z:(-2.94+30)/2=13.5
                 Entity {
-                    id: bodyEntity
+                    id: centerEntity
 
-                    CuboidMesh {
-                        id: bodyMesh
-                        xExtent: 1.2
-                        yExtent: 0.25
-                        zExtent: 1.2
+                    Transform {
+                        id: centerTransform
+                        translation: Qt.vector3d(-53.3, -160.0, -13.5)
+                    }
+
+                    // Custom C++ loader — no scene parser plugin needed
+                    ObjMesh {
+                        id: droneMesh
+                        source: "/home/ubuntu/Qt6Rpi3DTest/DroneFull.obj"
                     }
 
                     PhongMaterial {
-                        id: bodyMaterial
-                        diffuse: "#222244"
-                        specular: "#8888FF"
+                        id: droneMaterial
+                        diffuse: "#4488CC"
+                        specular: "#AACCFF"
                         shininess: 80
+                        ambient: "#112233"
                     }
 
-                    Transform {
-                        id: bodyTransform
-                    }
-
-                    components: [bodyMesh, bodyMaterial, bodyTransform]
-                }
-
-                // ── Arm helper: creates one arm + motor + rotor ───────────
-                // Front-Right arm (+X, -Z)
-                Entity {
-                    id: armFR
-
-                    CylinderMesh {
-                        id: armFRMesh
-                        radius: 0.06
-                        length: 2.2
-                        rings: 4
-                        slices: 8
-                    }
-
-                    PhongMaterial {
-                        id: armFRMat
-                        diffuse: "#444444"
-                    }
-
-                    Transform {
-                        id: armFRTransform
-                        rotationZ: 45
-                        translation: Qt.vector3d(0.78, 0, -0.78)
-                    }
-
-                    components: [armFRMesh, armFRMat, armFRTransform]
-                }
-
-                // Front-Right motor housing
-                Entity {
-                    id: motorFR
-
-                    CylinderMesh {
-                        id: motorFRMesh
-                        radius: 0.18
-                        length: 0.22
-                        rings: 2
-                        slices: 12
-                    }
-
-                    PhongMaterial {
-                        id: motorFRMat
-                        diffuse: "#CC2222"
-                        specular: "white"
-                        shininess: 120
-                    }
-
-                    Transform {
-                        id: motorFRTransform
-                        translation: Qt.vector3d(1.4, 0.1, -1.4)
-                    }
-
-                    components: [motorFRMesh, motorFRMat, motorFRTransform]
-                }
-
-                // Front-Left arm (-X, -Z)
-                Entity {
-                    id: armFL
-
-                    CylinderMesh {
-                        id: armFLMesh
-                        radius: 0.06
-                        length: 2.2
-                        rings: 4
-                        slices: 8
-                    }
-
-                    PhongMaterial {
-                        id: armFLMat
-                        diffuse: "#444444"
-                    }
-
-                    Transform {
-                        id: armFLTransform
-                        rotationZ: -45
-                        translation: Qt.vector3d(-0.78, 0, -0.78)
-                    }
-
-                    components: [armFLMesh, armFLMat, armFLTransform]
-                }
-
-                Entity {
-                    id: motorFL
-
-                    CylinderMesh {
-                        id: motorFLMesh
-                        radius: 0.18
-                        length: 0.22
-                        rings: 2
-                        slices: 12
-                    }
-
-                    PhongMaterial {
-                        id: motorFLMat
-                        diffuse: "#CC2222"
-                        specular: "white"
-                        shininess: 120
-                    }
-
-                    Transform {
-                        id: motorFLTransform
-                        translation: Qt.vector3d(-1.4, 0.1, -1.4)
-                    }
-
-                    components: [motorFLMesh, motorFLMat, motorFLTransform]
-                }
-
-                // Rear-Right arm (+X, +Z)
-                Entity {
-                    id: armRR
-
-                    CylinderMesh {
-                        id: armRRMesh
-                        radius: 0.06
-                        length: 2.2
-                        rings: 4
-                        slices: 8
-                    }
-
-                    PhongMaterial {
-                        id: armRRMat
-                        diffuse: "#444444"
-                    }
-
-                    Transform {
-                        id: armRRTransform
-                        rotationZ: -45
-                        translation: Qt.vector3d(0.78, 0, 0.78)
-                    }
-
-                    components: [armRRMesh, armRRMat, armRRTransform]
-                }
-
-                Entity {
-                    id: motorRR
-
-                    CylinderMesh {
-                        id: motorRRMesh
-                        radius: 0.18
-                        length: 0.22
-                        rings: 2
-                        slices: 12
-                    }
-
-                    PhongMaterial {
-                        id: motorRRMat
-                        diffuse: "#333333"
-                        specular: "white"
-                        shininess: 120
-                    }
-
-                    Transform {
-                        id: motorRRTransform
-                        translation: Qt.vector3d(1.4, 0.1, 1.4)
-                    }
-
-                    components: [motorRRMesh, motorRRMat, motorRRTransform]
-                }
-
-                // Rear-Left arm (-X, +Z)
-                Entity {
-                    id: armRL
-
-                    CylinderMesh {
-                        id: armRLMesh
-                        radius: 0.06
-                        length: 2.2
-                        rings: 4
-                        slices: 8
-                    }
-
-                    PhongMaterial {
-                        id: armRLMat
-                        diffuse: "#444444"
-                    }
-
-                    Transform {
-                        id: armRLTransform
-                        rotationZ: 45
-                        translation: Qt.vector3d(-0.78, 0, 0.78)
-                    }
-
-                    components: [armRLMesh, armRLMat, armRLTransform]
-                }
-
-                Entity {
-                    id: motorRL
-
-                    CylinderMesh {
-                        id: motorRLMesh
-                        radius: 0.18
-                        length: 0.22
-                        rings: 2
-                        slices: 12
-                    }
-
-                    PhongMaterial {
-                        id: motorRLMat
-                        diffuse: "#333333"
-                        specular: "white"
-                        shininess: 120
-                    }
-
-                    Transform {
-                        id: motorRLTransform
-                        translation: Qt.vector3d(-1.4, 0.1, 1.4)
-                    }
-
-                    components: [motorRLMesh, motorRLMat, motorRLTransform]
-                }
-
-                // ── Rotors (spinning discs) ────────────────────────────────
-                Entity {
-                    id: rotorFR
-
-                    CylinderMesh {
-                        id: rotorFRMesh
-                        radius: 0.55
-                        length: 0.03
-                        rings: 2
-                        slices: 20
-                    }
-
-                    PhongAlphaMaterial {
-                        id: rotorFRMat
-                        diffuse: "#AADDFF"
-                        alpha: 0.4
-                    }
-
-                    Transform {
-                        id: rotorFRTransform
-                        translation: Qt.vector3d(1.4, 0.22, -1.4)
-                    }
-
-                    components: [rotorFRMesh, rotorFRMat, rotorFRTransform]
-                }
-
-                Entity {
-                    id: rotorFL
-
-                    CylinderMesh {
-                        id: rotorFLMesh
-                        radius: 0.55
-                        length: 0.03
-                        rings: 2
-                        slices: 20
-                    }
-
-                    PhongAlphaMaterial {
-                        id: rotorFLMat
-                        diffuse: "#AADDFF"
-                        alpha: 0.4
-                    }
-
-                    Transform {
-                        id: rotorFLTransform
-                        translation: Qt.vector3d(-1.4, 0.22, -1.4)
-                    }
-
-                    components: [rotorFLMesh, rotorFLMat, rotorFLTransform]
-                }
-
-                Entity {
-                    id: rotorRR
-
-                    CylinderMesh {
-                        id: rotorRRMesh
-                        radius: 0.55
-                        length: 0.03
-                        rings: 2
-                        slices: 20
-                    }
-
-                    PhongAlphaMaterial {
-                        id: rotorRRMat
-                        diffuse: "#AADDFF"
-                        alpha: 0.4
-                    }
-
-                    Transform {
-                        id: rotorRRTransform
-                        translation: Qt.vector3d(1.4, 0.22, 1.4)
-                    }
-
-                    components: [rotorRRMesh, rotorRRMat, rotorRRTransform]
-                }
-
-                Entity {
-                    id: rotorRL
-
-                    CylinderMesh {
-                        id: rotorRLMesh
-                        radius: 0.55
-                        length: 0.03
-                        rings: 2
-                        slices: 20
-                    }
-
-                    PhongAlphaMaterial {
-                        id: rotorRLMat
-                        diffuse: "#AADDFF"
-                        alpha: 0.4
-                    }
-
-                    Transform {
-                        id: rotorRLTransform
-                        translation: Qt.vector3d(-1.4, 0.22, 1.4)
-                    }
-
-                    components: [rotorRLMesh, rotorRLMat, rotorRLTransform]
-                }
-
-                // ── Landing legs ──────────────────────────────────────────
-                Entity {
-                    id: legFront
-
-                    CuboidMesh {
-                        id: legFrontMesh
-                        xExtent: 1.6
-                        yExtent: 0.06
-                        zExtent: 0.06
-                    }
-
-                    PhongMaterial {
-                        id: legFrontMat
-                        diffuse: "#555555"
-                    }
-
-                    Transform {
-                        id: legFrontTransform
-                        translation: Qt.vector3d(0, -0.28, -0.5)
-                    }
-
-                    components: [legFrontMesh, legFrontMat, legFrontTransform]
-                }
-
-                Entity {
-                    id: legRear
-
-                    CuboidMesh {
-                        id: legRearMesh
-                        xExtent: 1.6
-                        yExtent: 0.06
-                        zExtent: 0.06
-                    }
-
-                    PhongMaterial {
-                        id: legRearMat
-                        diffuse: "#555555"
-                    }
-
-                    Transform {
-                        id: legRearTransform
-                        translation: Qt.vector3d(0, -0.28, 0.5)
-                    }
-
-                    components: [legRearMesh, legRearMat, legRearTransform]
+                    components: [droneMesh, droneMaterial, centerTransform]
                 }
             }
 
-            // ── World grid (reference plane) ───────────────────────────────
+            // ── Ground reference plane ────────────────────────────────────────
             Entity {
-                id: gridEntity
+                id: groundEntity
 
                 PlaneMesh {
-                    id: gridMesh
-                    width: 20
-                    height: 20
-                    meshResolution: Qt.size(20, 20)
+                    id: groundMesh
+                    width: 2000
+                    height: 2000
+                    meshResolution: Qt.size(10, 10)
                 }
 
                 PhongMaterial {
-                    id: gridMat
+                    id: groundMaterial
                     diffuse: "#1a3a1a"
                     specular: "black"
+                    ambient: "#0a0a0a"
                 }
 
                 Transform {
-                    id: gridTransform
-                    translation: Qt.vector3d(0, -2.5, 0)
+                    id: groundTransform
+                    // STL Y bottom = 37, centered = 37-160 = -123 → place ground just below
+                    translation: Qt.vector3d(0, -130, 0)
                 }
 
-                components: [gridMesh, gridMat, gridTransform]
+                components: [groundMesh, groundMaterial, groundTransform]
             }
 
-            // ── Directional light ──────────────────────────────────────────
+            // ── Directional light ─────────────────────────────────────────────
             Entity {
-                id: lightEntity
+                id: lightEntity1
 
                 DirectionalLight {
-                    id: dirLight
+                    id: dirLight1
                     color: "white"
-                    intensity: 1.0
+                    intensity: 0.8
                     worldDirection: Qt.vector3d(-1, -2, -1)
                 }
 
                 Transform {
-                    id: lightTransform
-                    translation: Qt.vector3d(5, 10, 5)
+                    id: lightTransform1
+                    translation: Qt.vector3d(500, 500, 500)
                 }
 
-                components: [dirLight, lightTransform]
+                components: [dirLight1, lightTransform1]
+            }
+
+            // ── Fill light ────────────────────────────────────────────────────
+            Entity {
+                id: lightEntity2
+
+                DirectionalLight {
+                    id: dirLight2
+                    color: "#8899BB"
+                    intensity: 0.4
+                    worldDirection: Qt.vector3d(1, -1, 1)
+                }
+
+                Transform {
+                    id: lightTransform2
+                    translation: Qt.vector3d(-500, 300, -500)
+                }
+
+                components: [dirLight2, lightTransform2]
             }
         }
     }
