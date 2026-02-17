@@ -1,0 +1,41 @@
+cd /home/ubuntu/MAVSDK/cpp
+
+# Configure with an install prefix inside the build dir
+cmake -Bbuild -DCMAKE_INSTALL_PREFIX=/home/ubuntu/MAVSDK/cpp/build/install \
+      -DCMAKE_BUILD_TYPE=Release \
+      -DBUILD_SHARED_LIBS=ON
+
+# Build (use -j4 to not overheat the RPi5)
+cmake --build build -j4
+
+# Install — this generates MAVSDKTargets.cmake in the install prefix
+cmake --install build
+
+
+sudo apt install qt6-base-dev \
+                 qt6-declarative-dev \
+                 qt6-3d-dev
+
+sudo apt install qt6-wayland
+
+sudo apt remove --purge 'qt6*' 'libqt6*'
+sudo apt autoremove
+sudo apt install qt6-base-dev qt6-declarative-dev qt6-3d-dev
+
+sudo apt install \
+    qt6-base-dev \
+    qt6-declarative-dev \
+    qt6-3d-dev \
+    libxkbcommon-dev
+
+
+
+# Force X11 if needed
+export QT_QPA_PLATFORM=xcb
+
+cmake --build /home/ubuntu/Qt6Rpi3DTest/build -j4
+
+cd /home/ubuntu/Qt6Rpi3DTest/build
+QT_QPA_PLATFORM=wayland-egl \
+QT_PLUGIN_PATH=/usr/lib/aarch64-linux-gnu/qt6/plugins \
+./Qt6Rpi3DTest
