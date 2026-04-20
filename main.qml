@@ -14,17 +14,17 @@ Window {
     height: 768
     title: "Drone Attitude Viewer - RPi5"
 
-    // ── MAVLink receiver ─────────────────────────────────────────────────────
+    //── MAVLink receiver ─────────────────────────────────────────────────────
     MavlinkReceiver {
         id: mavlink
-        Component.onCompleted: mavlink.startListening("udpout://0.0.0.0:14550")
+        Component.onCompleted: mavlink.startListening("udpin://0.0.0.0:14550")
     }
 
     // ── HUD overlay ──────────────────────────────────────────────────────────
     Rectangle {
         z: 10
-        width: 260
-        height: 130
+        width: 420
+        height: 129
         anchors.top: parent.top
         anchors.left: parent.left
         anchors.margins: 12
@@ -157,7 +157,8 @@ Window {
                     // Custom C++ loader — no scene parser plugin needed
                     ObjMesh {
                         id: droneMesh
-                        source: "/home/ubuntu/Qt6Rpi3DTest/DroneFull.obj"
+                        source: "./DroneFull.obj"
+                        //source: "qrc:/Qt3DTest/DroneFull.obj"
                     }
 
                     PhongMaterial {

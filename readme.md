@@ -39,3 +39,13 @@ cd /home/ubuntu/Qt6Rpi3DTest/build
 QT_QPA_PLATFORM=wayland-egl \
 QT_PLUGIN_PATH=/usr/lib/aarch64-linux-gnu/qt6/plugins \
 ./Qt6Rpi3DTest
+
+python3 -m venv .venv
+source .venv/bin/activate 
+pip install mavproxy mavsdk pymavsdk
+
+git clone recurse-submodules https://github.com/ArduPilot/ardupilot.git
+cd ardupilot
+Tools/environment_install/install-prereqs-ubuntu.sh -y
+. ~/.profile
+sim_vehicle.py -v copter --console --map -w

@@ -56,6 +56,7 @@ qt_add_qml_module(Qt6Rpi3DTest
         mavlinkreceiver.cpp
         objmesh.h
         objmesh.cpp
+        QML_FILES flight.qml
 )
 
 target_link_libraries(Qt6Rpi3DTest PRIVATE

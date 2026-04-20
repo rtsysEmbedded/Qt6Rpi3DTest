@@ -51,30 +51,38 @@ void MavlinkReceiver::startListening(const QString &connectionUrl)
         if (!system->is_connected())
             return;
 
-        qDebug() << "[MAVSDK] Vehicle detected";
+        qDebug() << "[MAVSDK] Vehicle detected — setting up on Qt thread";
 
-        m_telemetry = std::make_shared<Telemetry>(system);
+        // CRITICAL: Move ALL telemetry setup to Qt main thread
+        // to avoid blocking MAVSDK's internal callback thread
+        QMetaObject::invokeMethod(this, [this, system]() {
+            m_telemetry = std::make_shared<Telemetry>(system);
 
-        // Set rate to 20 Hz
-        m_telemetry->set_rate_attitude_euler(20.0);
+            // Set rate to 20 Hz
+            m_telemetry->set_rate_attitude_euler(20.0);
 
-        // MAVSDK 3.x: subscribe_attitude_euler with AttitudeEuler struct
-        m_telemetry->subscribe_attitude_euler([this](Telemetry::EulerAngle angle) {
-            emit internalAttitudeUpdate(angle.roll_deg, angle.pitch_deg, angle.yaw_deg);
-        });
+            // Subscribe to attitude
+            m_telemetry->subscribe_attitude_euler([this](Telemetry::EulerAngle angle) {
+                qDebug() << "[MAVSDK] Attitude:"
+                         << "roll=" << angle.roll_deg
+                         << "pitch=" << angle.pitch_deg
+                         << "yaw=" << angle.yaw_deg;
+                emit internalAttitudeUpdate(angle.roll_deg, angle.pitch_deg, angle.yaw_deg);
+            });
 
-        system->subscribe_is_connected([this](bool isConn) {
-            if (!isConn) {
-                QMetaObject::invokeMethod(this, [this]() {
-                    setConnected(false);
-                    setStatus(QStringLiteral("Vehicle disconnected"));
-                }, Qt::QueuedConnection);
-            }
-        });
+            // Monitor vehicle connection
+            system->subscribe_is_connected([this](bool isConn) {
+                if (!isConn) {
+                    QMetaObject::invokeMethod(this, [this]() {
+                        setConnected(false);
+                        setStatus(QStringLiteral("Vehicle disconnected"));
+                    }, Qt::QueuedConnection);
+                }
+            });
 
-        QMetaObject::invokeMethod(this, [this]() {
             setConnected(true);
             setStatus(QStringLiteral("Connected — receiving attitude"));
+            qDebug() << "[MAVSDK] Telemetry setup complete";
         }, Qt::QueuedConnection);
     });
 }
@@ -82,6 +90,7 @@ void MavlinkReceiver::startListening(const QString &connectionUrl)
 void MavlinkReceiver::stopListening()
 {
     if (m_telemetry) {
+        // Unsubscribe by passing nullptr callback
         m_telemetry->subscribe_attitude_euler(nullptr);
         m_telemetry.reset();
     }
